@@ -2,9 +2,11 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -49,19 +51,12 @@ func main() {
 		in = f
 	}
 
-	reader, err := pcapgo.NewReader(in)
+	src, err := openCapture(in)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "pcapdig: %v (only pcap is supported; convert pcapng with editcap -F pcap)\n", err)
+		fmt.Fprintf(os.Stderr, "pcapdig: %v\n", err)
 		os.Exit(1)
 	}
-
-	acc := analysis.New()
-	src := gopacket.NewPacketSource(reader, reader.LinkType())
-	src.NoCopy = true
-	for p := range src.Packets() {
-		acc.AddPacket(p)
-	}
-	summary := acc.Finish(*top)
+	summary := summarise(src, *top)
 
 	if *jsonOut {
 		enc := json.NewEncoder(os.Stdout)
@@ -73,6 +68,39 @@ func main() {
 		return
 	}
 	printText(summary)
+}
+
+// openCapture picks the reader from the file magic. Peeking works on a pipe as
+// well as a file, which is what "tcpdump -w - | pcapdig" needs, and it avoids
+// reading the whole capture into memory just to find out what it is.
+func openCapture(in io.Reader) (*gopacket.PacketSource, error) {
+	buffered := bufio.NewReaderSize(in, 1<<16)
+	magic, err := buffered.Peek(4)
+	if err != nil {
+		return nil, err
+	}
+	if magic[0] == 0x0a && magic[1] == 0x0d && magic[2] == 0x0d && magic[3] == 0x0a {
+		ng, err := pcapgo.NewNgReader(buffered, pcapgo.DefaultNgReaderOptions)
+		if err != nil {
+			return nil, fmt.Errorf("reading pcapng: %w", err)
+		}
+		return gopacket.NewPacketSource(ng, ng.LinkType()), nil
+	}
+	reader, err := pcapgo.NewReader(buffered)
+	if err != nil {
+		return nil, fmt.Errorf("%w (expected a pcap or pcapng file)", err)
+	}
+	return gopacket.NewPacketSource(reader, reader.LinkType()), nil
+}
+
+// summarise reads every packet in the capture into one report.
+func summarise(src *gopacket.PacketSource, top int) analysis.Summary {
+	acc := analysis.New()
+	src.NoCopy = true
+	for p := range src.Packets() {
+		acc.AddPacket(p)
+	}
+	return acc.Finish(top)
 }
 
 func printText(s analysis.Summary) {
