@@ -62,6 +62,7 @@ sudo tcpdump -i eth0 -w - 'port 53 or port 443' | pcapdig
 | `-f` | stdin | capture file to read |
 | `-json` | off | print the report as JSON |
 | `-top` | 10 | how many entries to keep in each list |
+| `-version` | off | print the version and exit |
 
 ## What it looks at
 

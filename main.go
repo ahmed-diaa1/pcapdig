@@ -31,6 +31,11 @@ func main() {
 	}
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
 	var in *os.File
 	if *file == "" {
 		in = os.Stdin
